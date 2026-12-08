@@ -1,0 +1,22 @@
+{
+  "name": "cloud-vps-backend",
+  "version": "1.0.0",
+  "description": "Hybrid Cloud VPS Provisioning & Metering Gateway for Proxmox VE",
+  "main": "src/index.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js"
+  },
+  "dependencies": {
+    "axios": "^1.7.9",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "firebase-admin": "^13.0.2",
+    "mongoose": "^8.9.5",
+    "node-cron": "^3.0.3",
+    "ssh2": "^1.16.0",
+    "ws": "^8.18.0"
+  }
+}
