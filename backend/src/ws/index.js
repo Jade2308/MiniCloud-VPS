@@ -34,7 +34,7 @@ function attachWebSockets(server) {
       const { inst } = await authorizeWsInstance(urlObj);
       wss.handleUpgrade(request, socket, head, (clientWs) => {
         if (urlObj.pathname.startsWith('/ws/vnc/')) {
-          handleVncProxy(clientWs, inst);
+          handleVncProxy(clientWs, inst, urlObj);
         } else {
           handleSshProxy(clientWs, inst);
         }
@@ -46,10 +46,22 @@ function attachWebSockets(server) {
   });
 }
 
-async function handleVncProxy(clientWs, inst) {
+async function handleVncProxy(clientWs, inst, urlObj) {
   let pveWs = null;
+  const pendingClientMsgs = [];
+  clientWs.on('message', (data, isBinary) => {
+    if (pveWs && pveWs.readyState === WebSocket.OPEN) {
+      pveWs.send(data, { binary: isBinary });
+    } else {
+      pendingClientMsgs.push({ data, isBinary });
+    }
+  });
   try {
-    const vnc = await proxmox.createVncProxy(inst.vmid, inst.type);
+    const qPort = urlObj?.searchParams?.get('port');
+    const qTicket = urlObj?.searchParams?.get('ticket');
+    const vnc = qPort && qTicket
+      ? { port: qPort, ticket: qTicket }
+      : await proxmox.createVncProxy(inst.vmid, inst.type);
     const wsUrl =
       `wss://${env.pve.host}:${env.pve.port}/api2/json/nodes/${env.pve.node}/${inst.type}/${inst.vmid}/vncwebsocket` +
       `?port=${encodeURIComponent(vnc.port)}&vncticket=${encodeURIComponent(vnc.ticket)}`;
@@ -62,12 +74,15 @@ async function handleVncProxy(clientWs, inst) {
     });
 
     pveWs.on('open', () => {
-      clientWs.on('message', (data) => {
-        if (pveWs.readyState === WebSocket.OPEN) pveWs.send(data);
-      });
+      while (pendingClientMsgs.length > 0 && pveWs.readyState === WebSocket.OPEN) {
+        const m = pendingClientMsgs.shift();
+        pveWs.send(m.data, { binary: m.isBinary });
+      }
     });
-    pveWs.on('message', (data) => {
-      if (clientWs.readyState === WebSocket.OPEN) clientWs.send(data);
+    pveWs.on('message', (data, isBinary) => {
+      if (clientWs.readyState === WebSocket.OPEN) {
+        clientWs.send(data, { binary: isBinary });
+      }
     });
     pveWs.on('close', () => clientWs.close());
     pveWs.on('error', () => clientWs.close());

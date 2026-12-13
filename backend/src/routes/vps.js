@@ -137,6 +137,19 @@ router.post('/create', async (req, res) => {
   }
 });
 
+router.post('/vmid/:vmid/vnc', async (req, res) => {
+  try {
+    const vmid = Number(req.params.vmid);
+    const filter = req.user.role === 'admin' ? { vmid } : { vmid, userId: req.user._id };
+    const inst = await Instance.findOne(filter);
+    if (!inst) return res.status(404).json({ error: 'VPS instance not found' });
+    const vnc = await proxmox.createVncProxy(inst.vmid, inst.type);
+    res.json({ port: vnc.port, ticket: vnc.ticket });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 router.get('/:id', async (req, res) => {
   try {
     const inst = await findUserInstance(req, res);

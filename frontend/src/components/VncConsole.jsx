@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import RFB from '@novnc/novnc';
 import { Monitor, Maximize2, Keyboard, PowerOff, RotateCw } from 'lucide-react';
 import { auth } from '../lib/firebase';
-import { WS_BASE_URL } from '../lib/api';
+import { api, extractApiError, WS_BASE_URL } from '../lib/api';
 
 export default function VncConsole({ vmid, status }) {
   const screenRef = useRef(null);
@@ -33,16 +33,25 @@ export default function VncConsole({ vmid, status }) {
     setConnState('connecting');
 
     try {
-      const token = await auth.currentUser.getIdToken();
-      const url = `${WS_BASE_URL}/ws/vnc/${vmid}?token=${encodeURIComponent(token)}`;
+      const [vncRes, token] = await Promise.all([
+        api.post(`/api/vps/vmid/${vmid}/vnc`),
+        auth.currentUser.getIdToken(),
+      ]);
+      const { port, ticket } = vncRes.data;
+      const url = `${WS_BASE_URL}/ws/vnc/${vmid}?token=${encodeURIComponent(token)}&port=${encodeURIComponent(port)}&ticket=${encodeURIComponent(ticket)}`;
       const rfb = new RFB(screenRef.current, url, {
         wsProtocols: ['binary'],
+        credentials: { password: ticket },
       });
       rfb.scaleViewport = true;
       rfb.resizeSession = false;
 
       rfb.addEventListener('connect', () => {
         setConnState('connected');
+      });
+      rfb.addEventListener('securityfailure', (e) => {
+        setConnState('error');
+        setErrorMsg(e.detail?.reason || 'Xác thực noVNC thất bại.');
       });
       rfb.addEventListener('disconnect', (e) => {
         rfbRef.current = null;
@@ -56,7 +65,7 @@ export default function VncConsole({ vmid, status }) {
       rfbRef.current = rfb;
     } catch (err) {
       setConnState('error');
-      setErrorMsg(err.message || 'Không thể mở kết nối noVNC.');
+      setErrorMsg(extractApiError(err) || 'Không thể mở kết nối noVNC.');
     }
   };
 

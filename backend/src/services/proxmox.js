@@ -1,6 +1,7 @@
 const https = require('https');
 const axios = require('axios');
 const env = require('../config/env');
+const { getProvisioningKeys, enablePasswordSsh } = require('./sshProvision');
 
 const httpsAgent = new https.Agent({ rejectUnauthorized: false });
 
@@ -139,8 +140,9 @@ async function createKvmInstance({
     ipconfig0: `ip=${ip}/24,gw=${env.budget.gateway}`,
     nameserver: '1.1.1.1',
   };
+  const effectiveSshKeys = password ? getProvisioningKeys(sshKeys) : sshKeys;
   if (password) updatePayload.cipassword = password;
-  if (sshKeys) updatePayload.sshkeys = encodeURIComponent(sshKeys.trim());
+  if (effectiveSshKeys) updatePayload.sshkeys = encodeURIComponent(effectiveSshKeys.trim());
 
   const cfgUpid = await apiPost(`/nodes/${node}/qemu/${vmid}/config`, updatePayload);
   if (cfgUpid) await waitForTask(cfgUpid);
@@ -160,6 +162,16 @@ async function createKvmInstance({
 
   const startUpid = await apiPost(`/nodes/${node}/qemu/${vmid}/status/start`);
   await waitForTask(startUpid);
+
+  if (password) {
+    await enablePasswordSsh({
+      ip,
+      username: ciUser,
+      allowRoot: ciUser === 'root',
+      maxWaitMs: 45000,
+      backgroundContinueMs: 60000,
+    });
+  }
 
   return { vmid, ip, type: 'qemu' };
 }
@@ -193,8 +205,9 @@ async function createLxcInstance({
     features: 'nesting=1',
     start: 1,
   };
+  const effectiveSshKeys = password ? getProvisioningKeys(sshKeys) : sshKeys;
   if (password) payload.password = password;
-  if (sshKeys) payload['ssh-public-keys'] = sshKeys.trim();
+  if (effectiveSshKeys) payload['ssh-public-keys'] = effectiveSshKeys.trim();
 
   const createUpid = await apiPost(`/nodes/${node}/lxc`, payload);
   await waitForTask(createUpid);
@@ -205,6 +218,16 @@ async function createLxcInstance({
     action: env.pve.fwGroup,
     enable: 1,
   });
+
+  if (password) {
+    await enablePasswordSsh({
+      ip,
+      username: 'root',
+      allowRoot: true,
+      maxWaitMs: 25000,
+      backgroundContinueMs: 30000,
+    });
+  }
 
   return { vmid, ip, type: 'lxc' };
 }
